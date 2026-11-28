@@ -1,0 +1,13 @@
+bin/
+obj/
+*.sqlite*
+publish/
+*.zip
+.env
+.env.*
+appsettings.*.local.json
+.DS_Store
+.vs/
+.vscode/
+.idea/
+*.user

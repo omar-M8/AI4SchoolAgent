@@ -1,0 +1,29 @@
+.students {
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    padding: 12px;
+    background-color: #fafafa;
+}
+
+.students ::deep .student-form {
+    border-bottom: 1px solid #ddd;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+}
+
+.student-list {
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.student {
+    background-color: white;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    padding: 8px;
+}
+
+.details {
+    color: #555;
+    font-size: 0.875rem;
+}

@@ -1,0 +1,178 @@
+@using System.ComponentModel.DataAnnotations
+@using AI4SchoolAgent.Models
+@using AI4SchoolAgent.Services
+@inject StudentService StudentService
+@inject ILogger<StudentSidebar> Logger
+
+<aside class="students" aria-label="Students">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h4 class="mb-0">Students <span class="badge text-bg-secondary">@Filtered.Count()</span></h4>
+        <button id="add-student" class="btn btn-sm btn-success" @onclick="StartAdd" disabled="@Saving">Add</button>
+    </div>
+
+    @if (Error is not null) {
+        <div class="alert alert-danger py-2" role="alert">@Error</div>
+    }
+
+    @if (Form is not null) {
+        <EditForm Model="Form" OnValidSubmit="SaveAsync" class="student-form">
+            <DataAnnotationsValidator />
+            <h5>@(Form.StudentId == 0 ? "Add student" : $"Edit student {Form.StudentId}")</h5>
+            <label class="form-label" for="first">First name</label>
+            <InputText id="first" class="form-control form-control-sm" @bind-Value="Form.FirstName" />
+            <ValidationMessage For="() => Form.FirstName" />
+            <label class="form-label" for="last">Last name</label>
+            <InputText id="last" class="form-control form-control-sm" @bind-Value="Form.LastName" />
+            <ValidationMessage For="() => Form.LastName" />
+            <label class="form-label" for="school">School</label>
+            <InputText id="school" class="form-control form-control-sm" list="schools" @bind-Value="Form.School" />
+            <datalist id="schools">
+                @foreach (var school in Schools) {
+                    <option value="@school"></option>
+                }
+            </datalist>
+            <ValidationMessage For="() => Form.School" />
+            <label class="form-label" for="gender">Gender</label>
+            <InputText id="gender" class="form-control form-control-sm" list="genders" @bind-Value="Form.Gender" />
+            <datalist id="genders"><option value="Female"></option><option value="Male"></option></datalist>
+            <ValidationMessage For="() => Form.Gender" />
+            <label class="form-label" for="dob">Date of birth</label>
+            <InputDate id="dob" class="form-control form-control-sm" @bind-Value="Form.DateOfBirth" />
+            <ValidationMessage For="() => Form.DateOfBirth" />
+            <label class="form-label" for="status">Status</label>
+            <InputText id="status" class="form-control form-control-sm" @bind-Value="Form.Status" />
+            <ValidationMessage For="() => Form.Status" />
+            <div class="mt-2">
+                <button id="save-student" type="submit" class="btn btn-sm btn-primary" disabled="@Saving">Save</button>
+                <button type="button" class="btn btn-sm btn-secondary" @onclick="() => Form = null" disabled="@Saving">Cancel</button>
+            </div>
+        </EditForm>
+    }
+
+    <input id="student-search" class="form-control form-control-sm mb-2" placeholder="Search ID, name, school or status"
+           aria-label="Search students" @bind="Search" @bind:event="oninput" />
+
+    <div class="student-list">
+        @foreach (var s in Filtered) {
+            <div class="student" @key="s.StudentId" data-id="@s.StudentId">
+                <div><b>#@s.StudentId @s.FirstName @s.LastName</b></div>
+                <div class="details">
+                    @s.School · @s.Gender @if (s.DateOfBirth is { } dob) { <span>· @dob.ToString("yyyy-MM-dd")</span> }
+                </div>
+                @if (!string.IsNullOrEmpty(s.Status)) {
+                    <div class="details">Status: @s.Status</div>
+                }
+                @if (ConfirmDeleteId == s.StudentId) {
+                    <div role="alert">
+                        Delete this student?
+                        <button class="btn btn-sm btn-danger confirm-delete" @onclick="() => DeleteAsync(s.StudentId)" disabled="@Saving">Delete</button>
+                        <button class="btn btn-sm btn-secondary" @onclick="() => ConfirmDeleteId = null" disabled="@Saving">Cancel</button>
+                    </div>
+                } else {
+                    <button class="btn btn-sm btn-outline-primary edit" @onclick="() => StartEdit(s)" disabled="@Saving">Edit</button>
+                    <button class="btn btn-sm btn-outline-danger delete" @onclick="() => ConfirmDeleteId = s.StudentId" disabled="@Saving">Delete</button>
+                }
+            </div>
+        }
+        @if (Loaded && !Filtered.Any()) {
+            <p class="text-muted">No students found.</p>
+        }
+    </div>
+</aside>
+
+@code {
+    List<Student> Students = [];
+    string Search = "";
+    StudentForm? Form;
+    int? ConfirmDeleteId;
+    bool Saving;
+    bool Loaded;
+    string? Error;
+
+    IEnumerable<string?> Schools => Students.Select(s => s.School).Distinct().OrderBy(s => s);
+
+    IEnumerable<Student> Filtered => Students.Where(s => {
+        var term = Search.Trim().TrimStart('#');
+        return $"{s.StudentId} {s.FirstName} {s.LastName} {s.School} {s.Status}"
+            .Contains(term, StringComparison.OrdinalIgnoreCase);
+    });
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    // Also called by the chat page, because the agent can change a student.
+    public async Task RefreshAsync() {
+        await RunAsync(LoadAsync);
+        StateHasChanged();
+    }
+
+    async Task LoadAsync() {
+        Students = await StudentService.GetAllAsync();
+        Loaded = true;
+    }
+
+    void StartAdd() {
+        Error = null;
+        Form = new StudentForm();
+    }
+
+    void StartEdit(Student s) {
+        Error = null;
+        Form = new StudentForm {
+            StudentId = s.StudentId, FirstName = s.FirstName, LastName = s.LastName, School = s.School,
+            Gender = s.Gender, DateOfBirth = s.DateOfBirth, Status = s.Status
+        };
+    }
+
+    Task SaveAsync() => RunAsync(async () => {
+        var student = Form!.ToStudent();
+        var found = true;
+        if (student.StudentId == 0)
+            await StudentService.CreateAsync(student);
+        else
+            found = await StudentService.UpdateAsync(student);
+        Form = null;
+        await LoadAsync();
+        if (!found)
+            Error = "That student no longer exists.";
+    });
+
+    Task DeleteAsync(int id) => RunAsync(async () => {
+        ConfirmDeleteId = null;
+        if (Form?.StudentId == id)
+            Form = null;
+        var found = await StudentService.DeleteAsync(id);
+        await LoadAsync();
+        if (!found)
+            Error = "That student no longer exists.";
+    });
+
+    async Task RunAsync(Func<Task> action) {
+        Saving = true;
+        Error = null;
+        try {
+            await action();
+        } catch (Exception ex) {
+            Logger.LogError(ex, "Student operation failed");
+            Error = "Something went wrong. Please try again.";
+        } finally {
+            Saving = false;
+        }
+    }
+
+    class StudentForm {
+        public int StudentId { get; set; }
+        [Required, StringLength(50)] public string? FirstName { get; set; }
+        [Required, StringLength(50)] public string? LastName { get; set; }
+        [Required, StringLength(50)] public string? School { get; set; }
+        [Required, StringLength(50)] public string? Gender { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
+        [StringLength(100)] public string? Status { get; set; }
+
+        public Student ToStudent() => new() {
+            StudentId = StudentId,
+            FirstName = FirstName?.Trim(), LastName = LastName?.Trim(),
+            School = School?.Trim(), Gender = Gender?.Trim(), DateOfBirth = DateOfBirth,
+            Status = string.IsNullOrWhiteSpace(Status) ? null : Status.Trim()
+        };
+    }
+}

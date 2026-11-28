@@ -1,0 +1,100 @@
+@page "/"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using AI4SchoolAgent.Services
+@inject AgentService AgentService
+@inject IHostEnvironment Env
+
+<PageTitle>School AI Agent</PageTitle>
+<h3>School Administration AI Agent</h3>
+
+<div class="row">
+<div class="col-lg-8">
+@if (Status is { } status && Env.IsDevelopment()) {
+    <p class="alert @(status.IsAuthenticated ? "alert-success" : "alert-warning") py-2" role="status">
+        Authentication: <b>@(status.IsAuthenticated ? status.AuthType : "not authenticated")</b>
+        @if (status.Login is not null) { <span>&nbsp;as <b>@status.Login</b></span> }
+    </p>
+}
+<div class="mb-3">
+    <label class="form-label" for="model">Model</label>
+    <select id="model" class="form-select" @bind="SelectedModel" disabled="@IsBusy">
+        <option value="@AgentService.DefaultModel">Auto (default)</option>
+        @foreach (var m in Status?.Models ?? []) {
+            <option value="@m.Id">@m.Name</option>
+        }
+    </select>
+    @if (Status is { IsAuthenticated: true, Models.Count: 0 }) {
+        <div class="form-text">GitHub lists no individual models for this account, so only Auto is available.</div>
+    }
+</div>
+<div class="chat-window">
+    @foreach (var message in Messages) {
+        <div class="message">
+            <b>@message.Role:</b>
+            <div class="content">@message.Content</div>
+        </div>
+    }
+</div>
+@if (IsBusy) {
+    <p class="alert alert-info mt-3" role="status">Thinking...</p>
+}
+<div class="mt-3">
+    <InputTextArea class="form-control" rows="4" @bind-Value="Prompt" />
+    <button class="btn btn-primary mt-2" @onclick="SendPrompt" disabled="@IsBusy">
+        Ask Agent
+    </button>
+</div>
+@if (!string.IsNullOrEmpty(ErrorMessage)) {
+    <div class="alert alert-danger mt-3" role="alert">@ErrorMessage</div>
+}
+</div>
+<div class="col-lg-4 mt-3 mt-lg-0">
+    <StudentSidebar @ref="Sidebar" />
+</div>
+</div>
+
+@code {
+    string Prompt = "";
+    string SelectedModel = AgentService.DefaultModel;
+    bool IsBusy;
+    string? ErrorMessage;
+    CopilotStatus? Status;
+    List<ChatMessage> Messages = new();
+    StudentSidebar? Sidebar;
+
+    protected override async Task OnInitializedAsync() {
+        try {
+            Status = await AgentService.GetStatusAsync();
+            if (!Status.IsAuthenticated)
+                ErrorMessage = $"The GitHub token was not accepted. {Status.Message}";
+        } catch (Exception ex) {
+            ErrorMessage = $"Unable to load models: {ex.Message}";
+        }
+    }
+
+    async Task SendPrompt() {
+        if (string.IsNullOrWhiteSpace(Prompt))
+            return;
+        Messages.Add(new ChatMessage { Role = "User", Content = Prompt });
+        IsBusy = true;
+        ErrorMessage = null;
+        try {
+            var model = SelectedModel;
+            var result = await AgentService.AskAsync(Prompt, model);
+            Messages.Add(new ChatMessage { Role = $"Agent ({model})", Content = result });
+            Prompt = "";
+        } catch (Exception ex) {
+            ErrorMessage = $"Unable to get a response: {ex.Message}";
+        } finally {
+            IsBusy = false;
+            // The agent may have changed a student, even if the reply failed.
+            if (Sidebar is not null)
+                await Sidebar.RefreshAsync();
+        }
+    }
+
+    class ChatMessage {
+        public string Role { get; set; } = "";
+        public string Content { get; set; } = "";
+    }
+}
